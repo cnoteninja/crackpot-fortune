@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment-retry-1.outputs.page_url || steps.deployment-retry-2.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
 
@@ -36,6 +36,31 @@ jobs:
         with:
           path: www
 
+      # GitHub's deploy step sometimes fails transiently ("Deployment failed,
+      # try again later") — Dec 5, 2026 it failed twice in one evening, then
+      # succeeded on the next run with no changes. So a failed deploy retries
+      # twice, 5 minutes apart, before the job is allowed to fail. The
+      # uploaded artifact is reused, so only the Deploy step re-runs.
       - name: Deploy
         id: deployment
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+
+      - name: Wait 5 minutes before retry
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 300
+
+      - name: Deploy (retry 1)
+        id: deployment-retry-1
+        if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+
+      - name: Wait 5 minutes before retry
+        if: steps.deployment-retry-1.outcome == 'failure'
+        run: sleep 300
+
+      - name: Deploy (retry 2)
+        id: deployment-retry-2
+        if: steps.deployment-retry-1.outcome == 'failure'
         uses: actions/deploy-pages@v5
